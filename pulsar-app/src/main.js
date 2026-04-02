@@ -1,92 +1,70 @@
+import { PulsarDataAdapter } from 'c/pulsarDataAdapter';
+import { loadRecordDetail } from 'c/sharedRecordService';
 import { Pulsar } from './vendor/pulsar.js';
+import { installHostSizing, notifyHostSize } from './hostSizing.js';
+import { parseLaunchContext } from './queryContext.js';
 
 const appRoot = document.getElementById('app');
+const cleanupHostSizing = installHostSizing(appRoot);
+let pulsar = null;
+let adapter = null;
+let launchContext = null;
 
-(async () => {
-  renderLoading();
+async function refreshRecordDetail() {
+  if (!adapter || !launchContext?.objectApiName || !launchContext?.recordId) {
+    return;
+  }
 
   try {
-    const pulsar = new Pulsar();
+    const detail = await loadRecordDetail(adapter, launchContext.objectApiName, launchContext.recordId);
+    renderRecordDetail(detail);
+  } catch (error) {
+    renderError(error instanceof Error ? error.message : 'Unexpected record detail error.');
+  }
+
+  notifyHostSize('*');
+}
+
+(async () => {
+  renderBootstrapLoading();
+  notifyHostSize('*');
+
+  try {
+    pulsar = new Pulsar();
     await pulsar.init();
 
-    const context = parseLaunchContext(window.location.search);
-    const adapter = createPulsarAdapter(pulsar);
+    launchContext = parseLaunchContext(window.location.search);
+    adapter = new PulsarDataAdapter({ sdk: pulsar });
 
-    renderShell({ context });
+    if (!launchContext.objectApiName || !launchContext.recordId) {
+      renderMissingContext();
+      notifyHostSize('*');
+      return;
+    }
 
-    void adapter;
+    await refreshRecordDetail();
+
+    if (typeof pulsar.registerHandler === 'function') {
+      pulsar.registerHandler('invalidateLayout', refreshRecordDetail);
+      pulsar.registerHandler('syncDataFinished', refreshRecordDetail);
+    }
+
   } catch (error) {
     renderError(error instanceof Error ? error.message : 'Unexpected Pulsar bootstrap error.');
+    notifyHostSize('*');
   }
 })();
 
-function parseLaunchContext(search) {
-  const params = new URLSearchParams(search);
-
-  return {
-    recordId: params.get('id') || '',
-    objectApiName: params.get('objectType') || '',
-    documentId: params.get('docId') || '',
-    parentId: params.get('parentId') || '',
-    parentType: params.get('parentType') || '',
-    serviceAppointmentId: params.get('saId') || ''
-  };
-}
-
-function createPulsarAdapter(pulsar) {
-  return {
-    getRuntime() {
-      return 'pulsar';
-    },
-    async loadRecord(objectApiName, recordId) {
-      return pulsar.read(objectApiName, { Id: recordId });
-    },
-    async getObjectSchema(objectApiName) {
-      return pulsar.getSObjectSchema(objectApiName);
-    },
-    async getLayout(objectApiName, recordTypeId) {
-      return recordTypeId ? pulsar.getLayout(objectApiName, recordTypeId) : null;
-    }
-  };
-}
-
-function renderLoading() {
+function renderBootstrapLoading() {
   appRoot.innerHTML = `
     <main class="shell">
       <section class="panel">
         <div class="panel-header">
           <p class="eyebrow">Pulsar App</p>
           <h1 class="title">Pulsar Record Detail</h1>
-          <p class="subtitle">Initializing Pulsar bridge and loading launch context.</p>
+          <p class="subtitle">Initializing Pulsar bridge.</p>
         </div>
         <div class="state">Loading...</div>
-      </section>
-    </main>
-  `;
-}
-
-function renderShell({ context }) {
-  appRoot.innerHTML = `
-    <main class="shell">
-      <section class="panel">
-        <div class="panel-header">
-          <p class="eyebrow">Pulsar App</p>
-          <h1 class="title">Pulsar Record Detail</h1>
-          <p class="subtitle">Bridge initialized. Launch context has been captured for the next integration step.</p>
-        </div>
-        <div class="panel-body">
-          <div class="context-grid">
-            ${renderContextItem('Object API Name', context.objectApiName)}
-            ${renderContextItem('Record Id', context.recordId)}
-            ${renderContextItem('Document Id', context.documentId)}
-            ${renderContextItem('Parent Type', context.parentType)}
-            ${renderContextItem('Parent Id', context.parentId)}
-            ${renderContextItem('Service Appointment Id', context.serviceAppointmentId)}
-          </div>
-          <div class="note">
-            The standalone Pulsar shell is active. The next phase is wiring this bootstrap path into the shared record-detail rendering flow.
-          </div>
-        </div>
       </section>
     </main>
   `;
@@ -107,14 +85,73 @@ function renderError(message) {
   `;
 }
 
-function renderContextItem(label, value) {
+function renderMissingContext() {
+  appRoot.innerHTML = `
+    <main class="shell">
+      <section class="panel">
+        <div class="panel-header">
+          <p class="eyebrow">Pulsar App</p>
+          <h1 class="title">Pulsar Record Detail</h1>
+          <p class="subtitle">Launch context is incomplete.</p>
+        </div>
+        <div class="state error">This app requires both objectType and id query parameters.</div>
+      </section>
+    </main>
+  `;
+}
+
+function renderRecordDetail(detail) {
+  const sectionsMarkup = detail.sections.length
+    ? detail.sections.map(renderSection).join('')
+    : '<div class="state">No fields available.</div>';
+
+  appRoot.innerHTML = `
+    <main class="shell">
+      <section class="record-detail">
+        ${sectionsMarkup}
+      </section>
+    </main>
+  `;
+}
+
+function renderSection(section) {
+  const rowsMarkup = section.rows.map(renderRow).join('');
+
   return `
-    <div class="context-item">
-      <span class="context-label">${escapeHtml(label)}</span>
-      <p class="context-value">${escapeHtml(value || 'Not provided')}</p>
+    <article class="detail-section">
+      <h2>${escapeHtml(section.heading)}</h2>
+      ${rowsMarkup}
+    </article>
+  `;
+}
+
+function renderRow(row) {
+  const fieldsMarkup = row.fields.map(renderField).join('');
+  return `<div class="detail-row">${fieldsMarkup}</div>`;
+}
+
+function renderField(field) {
+  const requiredMarker = field.required ? '<span class="required">*</span>' : '';
+  const valueMarkup = field.isEmpty
+    ? '<span class="empty">--</span>'
+    : escapeHtml(field.value);
+
+  return `
+    <div class="detail-field">
+      <div class="field-label">${escapeHtml(field.label)}${requiredMarker}</div>
+      <div class="field-value">${valueMarkup}</div>
     </div>
   `;
 }
+
+window.addEventListener('beforeunload', () => {
+  if (typeof pulsar?.deregisterHandler === 'function') {
+    pulsar.deregisterHandler('invalidateLayout');
+    pulsar.deregisterHandler('syncDataFinished');
+  }
+
+  cleanupHostSizing();
+});
 
 function escapeHtml(value) {
   return String(value)

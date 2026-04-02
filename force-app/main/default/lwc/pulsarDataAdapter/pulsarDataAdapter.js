@@ -130,10 +130,6 @@ export class PulsarDataAdapter extends DataAdapter {
           throw new Error('Pulsar SDK has not been supplied to the adapter.');
         }
 
-        if (typeof this.sdk.init === 'function') {
-          await this.sdk.init();
-        }
-
         return this.sdk;
       })();
     }

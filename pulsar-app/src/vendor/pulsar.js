@@ -34,9 +34,12 @@ export class Pulsar {
           document.removeEventListener('WebViewJavascriptBridgeReady', onBridgeReady);
 
           this.bridge = event.bridge;
+          // TODO: Determine if we need this...
+          /*
           if (typeof this.bridge.version === 'undefined') {
             this.bridge.init();
           }
+            */
 
           this.isInitialized = true;
           console.log('Pulsar: Initialized!');
