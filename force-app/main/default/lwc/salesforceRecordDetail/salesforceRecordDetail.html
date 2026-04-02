@@ -1,9 +1,11 @@
 <template>
-  <c-record-detail-view
-    title={title}
-    variant="card"
-    sections={sections}
-    error-message={errorMessage}
-    is-loading={isLoading}
-  ></c-record-detail-view>
+  <lightning-card title={title}>
+    <div class="container">
+      <c-record-detail-view
+        sections={sections}
+        error-message={errorMessage}
+        is-loading={isLoading}
+      ></c-record-detail-view>
+    </div>
+  </lightning-card>
 </template>

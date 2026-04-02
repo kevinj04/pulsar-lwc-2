@@ -21,15 +21,21 @@ import { indexFieldsByApiName } from 'c/sharedModels';
 export async function loadRecordDetail(adapter, objectApiName, recordId) {
   assertDataAdapter(adapter);
 
-  const [record, schema, layout] = await Promise.all([
-    adapter.loadRecord(objectApiName, recordId),
-    adapter.getObjectSchema(objectApiName),
-    adapter.getLayout({ objectApiName, mode: 'view' })
-  ]);
+  const record = await adapter.loadRecord(objectApiName, recordId);
 
   if (!record) {
     throw new Error(`Record ${objectApiName}:${recordId} was not found.`);
   }
+
+  const recordTypeId = record.fields.RecordTypeId ?? null;
+  const [schema, layout] = await Promise.all([
+    adapter.getObjectSchema(objectApiName),
+    adapter.getLayout({
+      objectApiName,
+      mode: 'view',
+      recordTypeId
+    })
+  ]);
 
   const fieldIndex = indexFieldsByApiName(schema.fields);
   const sections = createSections(layout, fieldIndex, record);

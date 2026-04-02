@@ -91,3 +91,227 @@
   org-specific errors remain.
 
   * Deploy had errors in testing. Pasted errors and got fixes.
+
+
+
+
+
+# Proposal to setup Pulsar App
+• I’m turning the strategy into a concrete implementation proposal with file ownership, build boundaries, and the minimum
+  refactors needed to keep Salesforce deploys stable while adding a real Pulsar app shell.
+
+• Here is the implementation proposal I’d use.
+
+  Architecture
+  We keep two delivery targets:
+
+  - force-app/...: Salesforce-deployable LWCs and Apex
+  - pulsar-app/...: standalone Pulsar web app bundle
+
+  We keep one shared core for both:
+
+  - shared data contract
+  - shared record-detail view-model mapping
+  - shared presentational UI
+
+  The key rule is that shared code cannot import Salesforce-only modules or depend on the LWC metadata packaging model.
+
+  Target Shape
+  Salesforce path:
+
+  - salesforceRecordDetail remains the Salesforce host wrapper
+  - it provides record context and a Salesforce adapter
+  - it renders the shared record-detail view
+
+  Pulsar path:
+
+  - pulsar-app/index.html bootstraps Pulsar in an IIFE
+  - it reads id and objectType from query params
+  - it creates a PulsarDataAdapter
+  - it renders the same shared record-detail view inside a standalone app shell
+
+  Proposed File Structure
+  Keep:
+
+  - force-app/main/default/lwc/dataAdapter/dataAdapter.js
+  - force-app/main/default/lwc/sharedModels/sharedModels.js
+  - force-app/main/default/lwc/sharedRecordService/sharedRecordService.js
+  - force-app/main/default/lwc/salesforceDataAdapter/salesforceDataAdapter.js
+  - force-app/main/default/lwc/pulsarDataAdapter/pulsarDataAdapter.js
+
+  Refactor:
+
+  - force-app/main/default/lwc/recordDetailView/recordDetailView.html
+  - force-app/main/default/lwc/recordDetailView/recordDetailView.js
+  - force-app/main/default/lwc/recordDetailView/recordDetailView.css
+  - force-app/main/default/lwc/salesforceRecordDetail/salesforceRecordDetail.html
+  - force-app/main/default/lwc/sharedRecordService/sharedRecordService.js
+
+  Add:
+
+  - pulsar-app/index.html
+  - pulsar-app/src/main.js
+  - pulsar-app/src/pulsarApp.js
+  - pulsar-app/src/queryContext.js
+  - pulsar-app/src/hostSizing.js
+  - pulsar-app/src/adapters/pulsarBridgeAdapter.js or reuse a shared-exported Pulsar adapter
+  - pulsar-app/src/components/... only if the shared renderer cannot be consumed directly by the standalone build
+  - pulsar-app/public/pulsar.js or copied vendor file from pulsarjs/pulsar.js
+  - vite.config.js or equivalent standalone bundler config
+
+  Implementation Phases
+
+  1. Make the shared renderer truly neutral.
+     Changes:
+
+  - Remove lightning-card from force-app/main/default/lwc/recordDetailView/recordDetailView.html.
+  - Keep the shared component plain HTML/CSS only.
+  - Move Salesforce shell chrome into force-app/main/default/lwc/salesforceRecordDetail/salesforceRecordDetail.html.
+
+  Reason:
+
+  - Shared UI should not depend on Salesforce base components.
+  - This makes it much safer to reuse in a standalone build.
+
+  2. Update the shared load flow for Pulsar layout requirements.
+     Changes in force-app/main/default/lwc/sharedRecordService/sharedRecordService.js:
+
+  - load record first
+  - derive recordTypeId from record fields if present
+  - fetch schema and layout after that
+  - pass recordTypeId into adapter.getLayout(...)
+
+  Suggested shape:
+
+  - const record = await adapter.loadRecord(...)
+  - const recordTypeId = record.fields.RecordTypeId ?? null
+  - const [schema, layout] = await Promise.all([...])
+
+  Reason:
+
+  - Pulsar docs say getLayout() requires recordTypeId or recordTypeName.
+  - This avoids mismatches between the displayed record and layout metadata.
+
+  3. Finish the Pulsar adapter against the real bridge.
+     Changes in force-app/main/default/lwc/pulsarDataAdapter/pulsarDataAdapter.js:
+
+  - keep init() caching
+  - loadRecord(objectApiName, id) uses read(objectApiName, { Id: id })
+  - getObjectSchema(objectApiName) maps DescribeSObjectResult.fields
+  - getLayout({ objectApiName, recordTypeId, mode }) maps Pulsar DescribeLayout.detailLayoutSections into the shared
+    LayoutModel
+  - add getCapabilities() based on getPlatformFeatures() if useful
+  - optionally implement resolveReferenceDisplay() for lookup fields later
+
+  Reason:
+
+  - This is the real bridge seam for the standalone app.
+  - It should normalize Pulsar SDK responses into the same view model the Salesforce path already uses.
+
+  4. Build a standalone Pulsar app shell.
+     Add:
+
+  - pulsar-app/index.html
+  - pulsar-app/src/main.js
+
+  main.js responsibilities:
+
+  - import local pulsar.js
+  - run an IIFE
+  - instantiate new Pulsar()
+  - await init()
+  - parse URL context
+  - construct adapter
+  - render the app
+
+  Reason:
+
+  - The docs explicitly require early init() in an IIFE.
+  - This separates platform bootstrap from UI rendering.
+
+  5. Add query-param context parsing.
+     Add pulsar-app/src/queryContext.js:
+
+  - parse id
+  - parse objectType
+  - optionally parse parentId, parentType, saId, docId
+
+  Return a normalized object like:
+
+  - { recordId, objectApiName, parentId, parentType, serviceAppointmentId, documentId }
+
+  Reason:
+
+  - This is how Pulsar/FSL passes launch context per the docs.
+
+  6. Add host iframe sizing support.
+     Add pulsar-app/src/hostSizing.js:
+
+  - send window.parent.postMessage({ type: 'refresh', height: '*' }, '*')
+  - optionally use ResizeObserver
+  - trigger on initial render, data load, and error state transitions
+
+  Reason:
+
+  - Pulsar/FSL hosting expects explicit size refreshes for async content.
+
+  7. Add a Pulsar app container component.
+     Add pulsar-app/src/pulsarApp.js:
+
+  - owns loading/error state
+  - calls the shared record-detail service
+  - mounts the shared view
+  - refreshes after sync/layout invalidation events later
+
+  Reason:
+
+  - Keeps host concerns out of adapters and view code.
+
+  8. Add standalone build tooling.
+     Update package.json:
+
+  - add dev:pulsar
+  - add build:pulsar
+
+  Likely add:
+
+  - vite
+  - open-source LWC tooling only if we truly want to reuse the LWC renderer directly
+
+  Important Decision
+  There are two viable ways to reuse the shared UI:
+
+  Option A, recommended:
+
+  - Reuse shared model/service/adapter logic
+  - Rebuild the renderer for Pulsar as a plain web component or minimal DOM app shell
+
+  Option B:
+
+  - Introduce open-source LWC build tooling and try to reuse the same LWC presentational component directly in the Pulsar app
+
+  I recommend Option A unless you specifically want to invest in OSS LWC packaging now. It is lower risk and avoids coupling
+  the standalone app to Salesforce/LWC compilation constraints. The current codebase is not yet set up for OSS LWC builds.
+
+  Concrete Work Order
+
+  1. Neutralize recordDetailView and move lightning-card back into the Salesforce wrapper.
+  2. Refactor sharedRecordService to load record first and support recordTypeId.
+  3. Complete the Pulsar layout/schema normalization in the Pulsar adapter.
+  4. Add pulsar-app/ shell with index.html, main.js, query parsing, and host sizing.
+  5. Add standalone build tooling.
+  6. Wire the standalone app to the shared core and verify it can render a record from id + objectType.
+  7. Add sync/layout invalidation refresh behavior.
+
+  Risks
+
+  - Pulsar getLayout() may require stricter record type handling than the current abstraction assumes.
+  - Reusing LWC UI directly in the standalone app will require more tooling than the repo currently has.
+  - Reference/picklist display may need extra normalization work if we want parity with Salesforce-quality formatting.
+
+  Recommendation
+  If you want the fastest path to a working Pulsar app, implement the shared-core reuse now and keep the standalone renderer
+  simple and host-native. If you want maximum UI code reuse, we should first decide whether to adopt open-source LWC as a
+  second build target.
+
+  If you want, I can turn this next into a step-by-step execution plan with exact file edits for Phase 1 only.
