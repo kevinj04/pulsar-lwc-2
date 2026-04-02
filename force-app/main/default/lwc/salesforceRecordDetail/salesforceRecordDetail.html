@@ -1,42 +1,9 @@
 <template>
-  <lightning-card title={title}>
-    <div class="container">
-      <template lwc:if={isLoading}>
-        <div class="state">Loading...</div>
-      </template>
-
-      <template lwc:elseif={hasError}>
-        <div class="state error">{errorMessage}</div>
-      </template>
-
-      <template lwc:elseif={hasSections}>
-        <template for:each={sections} for:item="section">
-          <section class="detail-section" key={section.heading}>
-            <h2>{section.heading}</h2>
-
-            <template for:each={section.rows} for:item="row">
-              <div class="detail-row" key={row.key}>
-                <template for:each={row.fields} for:item="field">
-                  <div class="detail-field" key={field.apiName}>
-                    <div class="field-label">
-                      {field.label}
-                      <template lwc:if={field.required}>
-                        <span class="required">*</span>
-                      </template>
-                    </div>
-                    <div class="field-value">
-                      <template lwc:if={field.isEmpty}>
-                        <span class="empty">--</span>
-                      </template>
-                      <template lwc:else>{field.value}</template>
-                    </div>
-                  </div>
-                </template>
-              </div>
-            </template>
-          </section>
-        </template>
-      </template>
-    </div>
-  </lightning-card>
+  <c-record-detail-view
+    title={title}
+    variant="card"
+    sections={sections}
+    error-message={errorMessage}
+    is-loading={isLoading}
+  ></c-record-detail-view>
 </template>

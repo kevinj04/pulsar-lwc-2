@@ -9,6 +9,7 @@
     <members>dataAdapter</members>
     <members>pulsarDataAdapter</members>
     <members>pulsarRecordDetail</members>
+    <members>recordDetailView</members>
     <members>runtimeRegistry</members>
     <members>salesforceDataAdapter</members>
     <members>salesforceRecordDetail</members>

@@ -1,5 +1,5 @@
 import { LightningElement, api, track } from 'lwc';
-import { ensureDefaultAdapter } from 'c/runtimeRegistry';
+import { SalesforceDataAdapter } from 'c/salesforceDataAdapter';
 import { loadRecordDetail } from 'c/sharedRecordService';
 
 export default class SalesforceRecordDetail extends LightningElement {
@@ -10,6 +10,8 @@ export default class SalesforceRecordDetail extends LightningElement {
   @track sections = [];
   @track errorMessage = '';
   @track isLoading = false;
+
+  adapter = new SalesforceDataAdapter();
 
   connectedCallback() {
     void this.refresh();
@@ -26,8 +28,7 @@ export default class SalesforceRecordDetail extends LightningElement {
     this.errorMessage = '';
 
     try {
-      const adapter = ensureDefaultAdapter({ runtime: 'salesforce' });
-      const detail = await loadRecordDetail(adapter, this.objectApiName, this.recordId);
+      const detail = await loadRecordDetail(this.adapter, this.objectApiName, this.recordId);
       this.sections = detail.sections;
     } catch (error) {
       this.sections = [];
@@ -35,13 +36,5 @@ export default class SalesforceRecordDetail extends LightningElement {
     } finally {
       this.isLoading = false;
     }
-  }
-
-  get hasError() {
-    return Boolean(this.errorMessage);
-  }
-
-  get hasSections() {
-    return this.sections.length > 0;
   }
 }

@@ -1,11 +1,10 @@
 import { LightningElement, api, track } from 'lwc';
-import { ensureDefaultAdapter } from 'c/runtimeRegistry';
+import { PulsarDataAdapter } from 'c/pulsarDataAdapter';
 import { loadRecordDetail } from 'c/sharedRecordService';
 
 export default class PulsarRecordDetail extends LightningElement {
   @api objectApiName;
   @api recordId;
-  @api runtime = 'salesforce';
   @api pulsarSdk;
 
   @track sections = [];
@@ -27,11 +26,7 @@ export default class PulsarRecordDetail extends LightningElement {
     this.errorMessage = '';
 
     try {
-      const adapter = ensureDefaultAdapter({
-        runtime: this.runtime,
-        pulsarSdk: this.pulsarSdk
-      });
-
+      const adapter = new PulsarDataAdapter({ sdk: this.pulsarSdk });
       const detail = await loadRecordDetail(adapter, this.objectApiName, this.recordId);
       this.sections = detail.sections;
     } catch (error) {
@@ -42,11 +37,4 @@ export default class PulsarRecordDetail extends LightningElement {
     }
   }
 
-  get hasSections() {
-    return this.sections.length > 0;
-  }
-
-  get hasError() {
-    return Boolean(this.errorMessage);
-  }
 }
