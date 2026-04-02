@@ -64,7 +64,7 @@ export class PulsarDataAdapter extends DataAdapter {
 
     const schema = await sdk.getSObjectSchema(objectApiName);
     return {
-      fields: Array.isArray(schema?.fields) ? schema.fields : []
+      fields: Array.isArray(schema?.fields) ? schema.fields.map(mapSchemaField) : []
     };
   }
 
@@ -79,7 +79,12 @@ export class PulsarDataAdapter extends DataAdapter {
       return { sections: [] };
     }
 
-    return sdk.getLayout(input.objectApiName);
+    if (!input.recordTypeId) {
+      return { sections: [] };
+    }
+
+    const describeLayout = await sdk.getLayout(input.objectApiName, input.recordTypeId);
+    return mapDescribeLayout(describeLayout, input.mode);
   }
 
   async getListViewInfo() {
@@ -91,14 +96,27 @@ export class PulsarDataAdapter extends DataAdapter {
   }
 
   async resolveReferenceDisplay() {
-    throw new Error('PulsarDataAdapter.resolveReferenceDisplay() is not implemented yet.');
+    return null;
   }
 
   async getCapabilities() {
+    const sdk = await this.ensureReady();
+
+    if (typeof sdk?.getPlatformFeatures !== 'function') {
+      return createRuntimeCapabilities({
+        supportsOfflineCache: true,
+        supportsExplicitSync: true,
+        supportsHostResizeMessaging: true
+      });
+    }
+
+    const features = await sdk.getPlatformFeatures();
     return createRuntimeCapabilities({
       supportsOfflineCache: true,
-      supportsExplicitSync: true,
-      supportsHostResizeMessaging: true
+      supportsExplicitSync: typeof sdk.syncData === 'function',
+      supportsHostResizeMessaging: true,
+      supportsNativeLookup: typeof sdk.lookupObject === 'function',
+      supportsNativeNavigation: false
     });
   }
 
@@ -122,4 +140,179 @@ export class PulsarDataAdapter extends DataAdapter {
 
     return this.initPromise;
   }
+}
+
+/**
+ * @param {Record<string, unknown>} field
+ * @returns {import('c/sharedModels').FieldModel}
+ */
+function mapSchemaField(field) {
+  return {
+    apiName: asString(field.name),
+    label: asString(field.label) || asString(field.name),
+    dataType: asString(field.type).toLowerCase() || 'string',
+    required: !asBoolean(field.nillable) && !asBoolean(field.defaultedOnCreate),
+    nillable: asBoolean(field.nillable),
+    createable: asBoolean(field.createable),
+    updateable: asBoolean(field.updateable),
+    inlineHelpText: asNullableString(field.inlineHelpText),
+    precision: asNullableNumber(field.precision),
+    scale: asNullableNumber(field.scale),
+    digits: asNullableNumber(field.digits),
+    picklistValues: mapPicklistValues(field.picklistValues),
+    referenceTo: Array.isArray(field.referenceTo) ? field.referenceTo.map(String) : undefined,
+    nameField: asBoolean(field.nameField),
+    extraTypeInfo: asNullableString(field.extraTypeInfo) || asNullableString(field.soapType)
+  };
+}
+
+/**
+ * @param {unknown} picklistValues
+ * @returns {import('c/sharedModels').PicklistValueModel[] | undefined}
+ */
+function mapPicklistValues(picklistValues) {
+  if (!Array.isArray(picklistValues)) {
+    return undefined;
+  }
+
+  return picklistValues.map((entry) => ({
+    label: asString(entry?.label),
+    value: asString(entry?.value),
+    active: asBoolean(entry?.active),
+    defaultValue: asBoolean(entry?.defaultValue)
+  }));
+}
+
+/**
+ * @param {Record<string, unknown>} describeLayout
+ * @param {string | undefined} mode
+ * @returns {import('c/sharedModels').LayoutModel}
+ */
+function mapDescribeLayout(describeLayout, mode) {
+  const sourceSections = mode === 'edit'
+    ? describeLayout?.editLayoutSections
+    : describeLayout?.detailLayoutSections;
+
+  return {
+    sections: Array.isArray(sourceSections) ? sourceSections.map(mapLayoutSection) : []
+  };
+}
+
+/**
+ * @param {Record<string, unknown>} section
+ * @returns {import('c/sharedModels').LayoutSectionModel}
+ */
+function mapLayoutSection(section) {
+  const rows = Array.isArray(section?.layoutRows) ? section.layoutRows : [];
+
+  return {
+    heading: asString(section.heading),
+    rows: rows.map(mapLayoutRow),
+    collapsed: asBoolean(section.collapsed),
+    columns: asNullableNumber(section.columns) ?? getSectionColumnCount(rows)
+  };
+}
+
+/**
+ * @param {unknown[]} rows
+ * @returns {number | undefined}
+ */
+function getSectionColumnCount(rows) {
+  const firstRow = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+  const items = Array.isArray(firstRow?.layoutItems) ? firstRow.layoutItems : [];
+  return items.length > 0 ? items.length : undefined;
+}
+
+/**
+ * @param {Record<string, unknown>} row
+ * @returns {import('c/sharedModels').LayoutRowModel}
+ */
+function mapLayoutRow(row) {
+  const items = Array.isArray(row?.layoutItems) ? row.layoutItems : [];
+  return {
+    items: items.map(mapLayoutItem)
+  };
+}
+
+/**
+ * @param {Record<string, unknown>} item
+ * @returns {import('c/sharedModels').LayoutItemModel}
+ */
+function mapLayoutItem(item) {
+  const components = Array.isArray(item?.layoutComponents) ? item.layoutComponents : [];
+
+  return {
+    label: asNullableString(item.label),
+    required: asBoolean(item.required),
+    editableForNew: asBoolean(item.editableForNew),
+    editableForUpdate: asBoolean(item.editableForUpdate),
+    placeholder: asBoolean(item.placeholder),
+    components: components.map(mapLayoutComponent)
+  };
+}
+
+/**
+ * @param {Record<string, unknown>} component
+ * @returns {import('c/sharedModels').LayoutComponentModel}
+ */
+function mapLayoutComponent(component) {
+  const details = component?.details && typeof component.details === 'object'
+    ? component.details
+    : null;
+
+  return {
+    type: normalizeLayoutComponentType(component.type),
+    value: asString(component.value) || asString(details?.name),
+    fieldType: asNullableString(details?.type) || asNullableString(component.type),
+    displayLines: asNullableNumber(component.displayLines)
+  };
+}
+
+/**
+ * @param {unknown} value
+ * @returns {string}
+ */
+function normalizeLayoutComponentType(value) {
+  const normalized = asString(value).toLowerCase();
+  if (normalized === 'field') {
+    return 'field';
+  }
+  return normalized || 'field';
+}
+
+/**
+ * @param {unknown} value
+ * @returns {string}
+ */
+function asString(value) {
+  return value == null ? '' : String(value);
+}
+
+/**
+ * @param {unknown} value
+ * @returns {string | undefined}
+ */
+function asNullableString(value) {
+  return value == null || value === '' ? undefined : String(value);
+}
+
+/**
+ * @param {unknown} value
+ * @returns {number | undefined}
+ */
+function asNullableNumber(value) {
+  if (value == null || value === '') {
+    return undefined;
+  }
+
+  const parsed = Number(value);
+  return Number.isNaN(parsed) ? undefined : parsed;
+}
+
+/**
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function asBoolean(value) {
+  return value === true || value === 'true' || value === 'TRUE';
 }
