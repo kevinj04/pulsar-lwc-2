@@ -4,7 +4,9 @@
   "private": true,
   "description": "Shared Lightning Web Component scaffold for Salesforce and Pulsar runtimes",
   "scripts": {
-    "check": "tsc --noEmit --allowJs --checkJs"
+    "check": "tsc --noEmit --allowJs --checkJs",
+    "deploy:org": "./scripts/deploy-org.sh",
+    "deploy:org:validate": "./scripts/deploy-org.sh --dry-run"
   },
   "devDependencies": {
     "typescript": "^5.6.3"

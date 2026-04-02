@@ -1,17 +1,24 @@
 import { DataAdapter } from 'c/dataAdapter';
 import { createRuntimeCapabilities } from 'c/sharedModels';
+import loadRecord from '@salesforce/apex/PulsarSalesforceGateway.loadRecord';
+import getObjectSchema from '@salesforce/apex/PulsarSalesforceGateway.getObjectSchema';
+import getLayout from '@salesforce/apex/PulsarSalesforceGateway.getLayout';
 
 /**
- * Salesforce adapter scaffold.
- * This module defines the contract surface before wiring in LDS/UI API specifics.
+ * Salesforce adapter backed by a lightweight Apex gateway.
  */
 export class SalesforceDataAdapter extends DataAdapter {
   async getRuntime() {
     return 'salesforce';
   }
 
-  async loadRecord() {
-    throw new Error('SalesforceDataAdapter.loadRecord() is not implemented yet.');
+  /**
+   * @param {string} objectApiName
+   * @param {string} recordId
+   * @returns {Promise<import('c/sharedModels').RecordModel | null>}
+   */
+  async loadRecord(objectApiName, recordId) {
+    return loadRecord({ objectApiName, recordId });
   }
 
   async queryRecords() {
@@ -30,12 +37,23 @@ export class SalesforceDataAdapter extends DataAdapter {
     throw new Error('SalesforceDataAdapter.deleteRecord() is not implemented yet.');
   }
 
-  async getObjectSchema() {
-    throw new Error('SalesforceDataAdapter.getObjectSchema() is not implemented yet.');
+  /**
+   * @param {string} objectApiName
+   * @returns {Promise<{ fields: import('c/sharedModels').FieldModel[] }>}
+   */
+  async getObjectSchema(objectApiName) {
+    return getObjectSchema({ objectApiName });
   }
 
-  async getLayout() {
-    return { sections: [] };
+  /**
+   * @param {import('c/sharedModels').LayoutRequest} input
+   * @returns {Promise<import('c/sharedModels').LayoutModel>}
+   */
+  async getLayout(input) {
+    return getLayout({
+      objectApiName: input.objectApiName,
+      mode: input.mode || 'view'
+    });
   }
 
   async getListViewInfo() {

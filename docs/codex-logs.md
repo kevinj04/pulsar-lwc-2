@@ -46,4 +46,48 @@
   Next useful step is to wire one adapter end-to-end first. I’d do Pulsar record/schema/layout integration next so the
   detail component can actually render against real data.
 
-  
+  ^^^^^^^^^^^^ COMMIT 1 ^^^^^^^^^^^^^^
+
+  • The Salesforce path is wired now. The adapter in force-app/main/default/lwc/salesforceDataAdapter/
+  salesforceDataAdapter.js:1 calls a new Apex gateway, and the deployable component is force-app/main/default/lwc/
+  salesforceRecordDetail/salesforceRecordDetail.js:1 with its bundle metadata in force-app/main/default/lwc/
+  salesforceRecordDetail/salesforceRecordDetail.js-meta.xml:1. I also added the missing js-meta.xml files for the shared
+  LWC modules so the project can actually deploy.
+
+  The Apex gateway is force-app/main/default/classes/PulsarSalesforceGateway.cls:1. It currently provides:
+
+  - loadRecord: queries a record with a safe, accessible field subset
+  - getObjectSchema: returns normalized field metadata for the shared service
+  - getLayout: builds a simple synthetic 2-column layout so the shared detail renderer has structure on Salesforce
+
+  This gives you a real end-to-end Salesforce detail flow now: salesforceRecordDetail -> shared record service ->
+  Salesforce adapter -> Apex gateway.
+
+  Verification was limited to local JS syntax checks; I could not compile Apex or deploy to a Salesforce org from here.
+  The main functional caveat is that the current Salesforce “layout” is generated from describe metadata, not the
+  platform’s real page layout metadata yet. If you want, the next step should be either:
+
+  1. add sf project deploy start support and deploy this to an org, or
+  2. replace the synthetic Apex layout with a closer Salesforce-native data source.
+
+  ^^^^^^^^^^^^^^^^^^^^ Commit 2 ^^^^^^^^^^^^^^^^^^^^^^
+
+  Let's set this up to deploy to an org. Make that happen and add some guidance in the readme for how to deploy it to an arbitrary org. I will then test.
+
+
+  * Deploy had compilation errors, so we pasted them and got a fix
+
+  • I fixed both deploy blockers in the workspace.
+
+  The Apex failure at force-app/main/default/classes/PulsarSalesforceGateway.cls:211 was caused by using subList(0,
+  MAX_FIELDS), which this Apex compiler/org doesn’t accept for List<String>. I replaced it with an explicit loop that
+  builds a capped list and returns that. That should also clear the dependent failure in PulsarSalesforceGatewayTest.
+
+  The LWC metadata failure in force-app/main/default/lwc/salesforceRecordDetail/salesforceRecordDetail.js-meta.xml:11
+  was caused by <object>*</object>, which Salesforce does not allow on lightning__RecordPage. I removed the <objects>
+  block entirely so the component isn’t restricted by an invalid wildcard.
+
+  I couldn’t verify with an actual Salesforce deploy from here, so the next step is to redeploy and see if any further
+  org-specific errors remain.
+
+  * Deploy had errors in testing. Pasted errors and got fixes.
