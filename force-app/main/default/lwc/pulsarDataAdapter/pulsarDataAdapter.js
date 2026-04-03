@@ -34,7 +34,7 @@ export class PulsarDataAdapter extends DataAdapter {
     }
 
     const rows = await sdk.read(objectApiName, { Id: id });
-    return rows?.[0] ? normalizeRecord(objectApiName, rows[0]) : null;
+    return rows?.[0] ? normalizeRecord(objectApiName, withCompoundFieldValues(rows[0])) : null;
   }
 
   async queryRecords() {
@@ -325,4 +325,43 @@ function asNullableNumber(value) {
  */
 function asBoolean(value) {
   return value === true || value === 'true' || value === 'TRUE';
+}
+
+/**
+ * @param {Record<string, unknown>} fields
+ * @returns {Record<string, unknown>}
+ */
+function withCompoundFieldValues(fields) {
+  const normalized = { ...fields };
+
+  applyAddressCompound(normalized, 'Billing');
+  applyAddressCompound(normalized, 'Shipping');
+  applyAddressCompound(normalized, 'Mailing');
+  applyAddressCompound(normalized, 'Other');
+
+  return normalized;
+}
+
+/**
+ * @param {Record<string, unknown>} fields
+ * @param {string} prefix
+ */
+function applyAddressCompound(fields, prefix) {
+  const compoundFieldName = `${prefix}Address`;
+  if (fields[compoundFieldName]) {
+    return;
+  }
+
+  const street = asNullableString(fields[`${prefix}Street`]);
+  const city = asNullableString(fields[`${prefix}City`]);
+  const state = asNullableString(fields[`${prefix}State`]);
+  const postalCode = asNullableString(fields[`${prefix}PostalCode`]);
+  const country = asNullableString(fields[`${prefix}Country`]);
+
+  const localityLine = [city, state, postalCode].filter(Boolean).join(', ');
+  const compoundValue = [street, localityLine, country].filter(Boolean).join('\n');
+
+  if (compoundValue) {
+    fields[compoundFieldName] = compoundValue;
+  }
 }
