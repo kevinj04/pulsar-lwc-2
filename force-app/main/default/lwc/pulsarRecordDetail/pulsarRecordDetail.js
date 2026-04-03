@@ -18,4 +18,14 @@ export default class PulsarRecordDetail extends LightningElement {
   }
 
   adapter = null;
+
+  @api
+  async refresh() {
+    const recordDetailApp = this.template.querySelector('c-record-detail-app');
+    if (recordDetailApp) {
+      return recordDetailApp.refresh();
+    }
+
+    return undefined;
+  }
 }

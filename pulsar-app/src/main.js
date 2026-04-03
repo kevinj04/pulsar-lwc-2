@@ -1,5 +1,5 @@
-import { PulsarDataAdapter } from 'c/pulsarDataAdapter';
-import { loadRecordDetail } from 'c/sharedRecordService';
+import { createElement } from 'lwc';
+import PulsarRecordDetail from '../../force-app/main/default/lwc/pulsarRecordDetail/pulsarRecordDetail.js';
 import { Pulsar } from './vendor/pulsar.js';
 import { installHostSizing, notifyHostSize } from './hostSizing.js';
 import { parseLaunchContext } from './queryContext.js';
@@ -7,22 +7,12 @@ import { parseLaunchContext } from './queryContext.js';
 const appRoot = document.getElementById('app');
 const cleanupHostSizing = installHostSizing(appRoot);
 let pulsar = null;
-let adapter = null;
-let launchContext = null;
+let appElement = null;
 
-async function refreshRecordDetail() {
-  if (!adapter || !launchContext?.objectApiName || !launchContext?.recordId) {
-    return;
+function refreshRecordDetail() {
+  if (typeof appElement?.refresh === 'function') {
+    void appElement.refresh();
   }
-
-  try {
-    const detail = await loadRecordDetail(adapter, launchContext.objectApiName, launchContext.recordId);
-    renderRecordDetail(detail);
-  } catch (error) {
-    renderError(error instanceof Error ? error.message : 'Unexpected record detail error.');
-  }
-
-  notifyHostSize('*');
 }
 
 (async () => {
@@ -33,22 +23,27 @@ async function refreshRecordDetail() {
     pulsar = new Pulsar();
     await pulsar.init();
 
-    launchContext = parseLaunchContext(window.location.search);
-    adapter = new PulsarDataAdapter({ sdk: pulsar });
-
+    const launchContext = parseLaunchContext(window.location.search);
     if (!launchContext.objectApiName || !launchContext.recordId) {
       renderMissingContext();
       notifyHostSize('*');
       return;
     }
 
-    await refreshRecordDetail();
+    appElement = createElement('c-pulsar-record-detail', {
+      is: PulsarRecordDetail
+    });
+    appElement.pulsarSdk = pulsar;
+    appElement.objectApiName = launchContext.objectApiName;
+    appElement.recordId = launchContext.recordId;
+
+    appRoot.replaceChildren(appElement);
+    notifyHostSize('*');
 
     if (typeof pulsar.registerHandler === 'function') {
       pulsar.registerHandler('invalidateLayout', refreshRecordDetail);
       pulsar.registerHandler('syncDataFinished', refreshRecordDetail);
     }
-
   } catch (error) {
     renderError(error instanceof Error ? error.message : 'Unexpected Pulsar bootstrap error.');
     notifyHostSize('*');
@@ -100,56 +95,13 @@ function renderMissingContext() {
   `;
 }
 
-function renderRecordDetail(detail) {
-  const sectionsMarkup = detail.sections.length
-    ? detail.sections.map(renderSection).join('')
-    : '<div class="state">No fields available.</div>';
-
-  appRoot.innerHTML = `
-    <main class="shell">
-      <section class="record-detail">
-        ${sectionsMarkup}
-      </section>
-    </main>
-  `;
-}
-
-function renderSection(section) {
-  const rowsMarkup = section.rows.map(renderRow).join('');
-
-  return `
-    <article class="detail-section">
-      <h2>${escapeHtml(section.heading)}</h2>
-      ${rowsMarkup}
-    </article>
-  `;
-}
-
-function renderRow(row) {
-  const fieldsMarkup = row.fields.map(renderField).join('');
-  return `<div class="detail-row">${fieldsMarkup}</div>`;
-}
-
-function renderField(field) {
-  const requiredMarker = field.required ? '<span class="required">*</span>' : '';
-  const valueMarkup = field.isEmpty
-    ? '<span class="empty">--</span>'
-    : escapeHtml(field.value);
-
-  return `
-    <div class="detail-field">
-      <div class="field-label">${escapeHtml(field.label)}${requiredMarker}</div>
-      <div class="field-value">${valueMarkup}</div>
-    </div>
-  `;
-}
-
 window.addEventListener('beforeunload', () => {
   if (typeof pulsar?.deregisterHandler === 'function') {
     pulsar.deregisterHandler('invalidateLayout');
     pulsar.deregisterHandler('syncDataFinished');
   }
 
+  appElement?.remove();
   cleanupHostSizing();
 });
 

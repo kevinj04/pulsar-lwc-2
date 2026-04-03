@@ -1,6 +1,8 @@
 import { DataAdapter } from 'c/dataAdapter';
 import { createRuntimeCapabilities, normalizeRecord } from 'c/sharedModels';
 
+const MASTER_RECORD_TYPE_ID = '012000000000000AAA';
+
 /**
  * Pulsar SDK-backed adapter scaffold.
  * Runtime-specific API integration should be filled in behind this class.
@@ -74,16 +76,28 @@ export class PulsarDataAdapter extends DataAdapter {
    */
   async getLayout(input) {
     const sdk = await this.ensureReady();
+    const effectiveRecordTypeId = input.recordTypeId || MASTER_RECORD_TYPE_ID;
 
     if (!sdk?.getLayout) {
+      console.log('[PulsarDataAdapter] sdk.getLayout unavailable', { input });
       return { sections: [] };
     }
 
     if (!input.recordTypeId) {
-      return { sections: [] };
+      console.log('[PulsarDataAdapter] missing recordTypeId, using master record type', {
+        input,
+        effectiveRecordTypeId
+      });
     }
 
-    const describeLayout = await sdk.getLayout(input.objectApiName, input.recordTypeId);
+    const describeLayout = await sdk.getLayout(input.objectApiName, effectiveRecordTypeId);
+    console.log('[PulsarDataAdapter] layout response', {
+      objectApiName: input.objectApiName,
+      recordTypeId: effectiveRecordTypeId,
+      detailLayoutSections: describeLayout?.detailLayoutSections?.length ?? 0,
+      editLayoutSections: describeLayout?.editLayoutSections?.length ?? 0,
+      raw: describeLayout
+    });
     return mapDescribeLayout(describeLayout, input.mode);
   }
 

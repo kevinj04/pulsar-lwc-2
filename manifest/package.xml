@@ -1,17 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Package xmlns="http://soap.sforce.com/2006/04/metadata">
   <types>
-    <members>PulsarSalesforceGateway</members>
-    <members>PulsarSalesforceGatewayTest</members>
     <name>ApexClass</name>
   </types>
   <types>
     <members>dataAdapter</members>
     <members>pulsarDataAdapter</members>
     <members>pulsarRecordDetail</members>
+    <members>recordDetailApp</members>
     <members>recordDetailView</members>
     <members>runtimeRegistry</members>
-    <members>salesforceDataAdapter</members>
     <members>salesforceRecordDetail</members>
     <members>sharedModels</members>
     <members>sharedRecordService</members>

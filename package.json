@@ -5,15 +5,16 @@
   "description": "Shared Lightning Web Component scaffold for Salesforce and Pulsar runtimes",
   "scripts": {
     "check": "tsc --noEmit --allowJs --checkJs",
-    "dev:pulsar": "vite",
-    "build:pulsar": "vite build",
-    "preview:pulsar": "vite preview",
+    "dev:pulsar": "rollup -cw -c rollup.config.mjs",
+    "build:pulsar": "mkdir -p dist/pulsar-app && cp pulsar-app/index.html dist/pulsar-app/index.html && rollup -c rollup.config.mjs",
+    "preview:pulsar": "python3 -m http.server 4173 --directory dist/pulsar-app",
     "deploy:org": "./scripts/deploy-org.sh",
     "deploy:org:validate": "./scripts/deploy-org.sh --dry-run"
   },
   "devDependencies": {
     "@lwc/module-resolver": "^8.21.6",
     "@lwc/rollup-plugin": "^8.21.6",
+    "rollup": "^4.50.1",
     "typescript": "^5.6.3",
     "vite": "^7.1.3"
   },

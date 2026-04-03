@@ -28,6 +28,13 @@ export async function loadRecordDetail(adapter, objectApiName, recordId) {
   }
 
   const recordTypeId = record.fields.RecordTypeId ?? null;
+  console.log('[loadRecordDetail] recordTypeId', {
+    objectApiName,
+    recordId,
+    recordTypeId,
+    fieldKeys: Object.keys(record.fields)
+  });
+
   const [schema, layout] = await Promise.all([
     adapter.getObjectSchema(objectApiName),
     adapter.getLayout({
@@ -38,6 +45,20 @@ export async function loadRecordDetail(adapter, objectApiName, recordId) {
   ]);
 
   const fieldIndex = indexFieldsByApiName(schema.fields);
+  return createRecordDetailViewModel(objectApiName, record, fieldIndex, layout);
+}
+
+/**
+ * @param {string} objectApiName
+ * @param {RecordModel} record
+ * @param {Map<string, FieldModel> | FieldModel[]} fieldIndexOrFields
+ * @param {LayoutModel} layout
+ * @returns {RecordDetailViewModel}
+ */
+export function createRecordDetailViewModel(objectApiName, record, fieldIndexOrFields, layout) {
+  const fieldIndex = fieldIndexOrFields instanceof Map
+    ? fieldIndexOrFields
+    : indexFieldsByApiName(fieldIndexOrFields);
   const sections = createSections(layout, fieldIndex, record);
 
   return {
